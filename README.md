@@ -108,6 +108,18 @@ Tested hosts:
     * Added `gcc` v9.2.0
         * Always link to `libgcc.a`
 
+# How to install
+
+Extract the archive to any directory, and run `relocemx` once like:
+
+```
+/path/to/opt/os2emx/bin/relocemx
+```
+
+Some files of `cross-os2emx` such as `setemxenv`, `pkg-config`, the cross files for `meson` and `CMake`, and `.la` files have the install prefix used when building. `relocemx` replaces it with the current one. Run it again if you move `cross-os2emx` to another directory.
+
+**NOTE**: Do not modify the paths in those files manually. Use `relocemx` instead. `relocemx` finds the current prefix from `setemxenv`, so it does not work properly if the paths are modified manually.
+
 # How to use
 
 Here are the examples.
@@ -163,7 +175,7 @@ If you use `-Zomf` to compile sources not to link, then you should set `AR` to `
 export AR=i686-pc-os2-emx-emxomfar
 ```
 
-**NOTE**: You should modify the path to/in the above files to the proper ones according to your system env.
+**NOTE**: You should modify the paths to the above files according to your system env. The paths in the files should be fixed with `relocemx`. See [How to install](#how-to-install).
 
 # How to install additional libs with `installrpmzip`
 

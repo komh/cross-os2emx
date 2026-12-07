@@ -1,5 +1,8 @@
 #!/bin/sh
 
+# Current prefix: @PREFIX@
+# Do not modify the prefix in this file manually. Use relocemx instead.
+
 if ! which emximp > /dev/null 2>&1; then
   export PATH="@PREFIX@/bin${PATH:+:}$PATH"
   export GCCOPT="$GCCOPT -idirafter @PREFIX@/@TARGETSPEC@/include/os2tk45"
