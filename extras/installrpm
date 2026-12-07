@@ -68,12 +68,488 @@ printlist()
   done
 }
 
+# decompress a file according to its extension
+decompress()
+{
+  case "$1" in
+    *.zst) $ZSTD -dc "$1" ;;
+    *.xz) $XZ -dc "$1" ;;
+    *.bz2) $BZIP2 -dc "$1" ;;
+    *.gz) $GZIP -dc "$1" ;;
+    *) $CAT "$1" ;;
+  esac
+}
+
+# download primary.xml of a repo and print its local path
+getprimary()
+{
+  base=$1
+  name=$2
+
+  $CURL -o "$rpmdir/$name.repomd.xml" "$base/repodata/repomd.xml" || return 1
+  href=$($SED -n -e '/<data type="primary">/,/<\/data>/s/^.*<location href="\([^"]*\)".*$/\1/p' \
+           "$rpmdir/$name.repomd.xml")
+  [ -n "$href" ] || { echo "$base: primary metadata not found!" >&2; return 1; }
+
+  $CURL -o "$rpmdir/$name.${href##*/}" "$base/$href" || return 1
+  decompress "$rpmdir/$name.${href##*/}" > "$rpmdir/$name.primary.xml" || return 1
+  echo "$rpmdir/$name.primary.xml"
+}
+
+# Resolve the requested packages and their dependencies with primary.xml
+# of the repos, and print the URLs of the RPMs to download.
+#
+# Variables:
+#   bases   : base URLs of the repos, in the order of the primary.xml files
+#   arches  : allowed arches, in the order of preference
+#   blocked : source package names not to be installed unless forced
+#   sysblocked : source package names of OS/2 itself, never installed
+#   force   : 1 to install blocked packages
+#
+# Only library dependencies are followed: DLLs, -devel packages and the
+# packages built from the same source package. Tools required at runtime
+# such as shells and rpm are not needed for cross builds.
+#
+# Input files: primary.xml of each repo, then the request list.
+# A request line is "N<TAB>package" or "W<TAB>regex".
+resolver='
+function vercmp(a, b,    isnum, sa, sb)
+{
+  if (a == b)
+    return 0;
+
+  while (a != "" || b != "") {
+    sub(/^[^A-Za-z0-9~^]+/, "", a);
+    sub(/^[^A-Za-z0-9~^]+/, "", b);
+
+    # "~" sorts before everything, even the end of a string
+    if (substr(a, 1, 1) == "~" || substr(b, 1, 1) == "~") {
+      if (substr(a, 1, 1) != "~") return 1;
+      if (substr(b, 1, 1) != "~") return -1;
+      a = substr(a, 2); b = substr(b, 2);
+      continue;
+    }
+
+    # "^" sorts after the end of a string, but before everything else
+    if (substr(a, 1, 1) == "^" || substr(b, 1, 1) == "^") {
+      if (a == "") return -1;
+      if (b == "") return 1;
+      if (substr(a, 1, 1) != "^") return 1;
+      if (substr(b, 1, 1) != "^") return -1;
+      a = substr(a, 2); b = substr(b, 2);
+      continue;
+    }
+
+    if (a == "" || b == "")
+      break;
+
+    if (a ~ /^[0-9]/) {
+      isnum = 1;
+      match(a, /^[0-9]+/); sa = substr(a, 1, RLENGTH); a = substr(a, RLENGTH + 1);
+      if (match(b, /^[0-9]+/)) { sb = substr(b, 1, RLENGTH); b = substr(b, RLENGTH + 1); }
+      else sb = "";
+    } else {
+      isnum = 0;
+      match(a, /^[A-Za-z]+/); sa = substr(a, 1, RLENGTH); a = substr(a, RLENGTH + 1);
+      if (match(b, /^[A-Za-z]+/)) { sb = substr(b, 1, RLENGTH); b = substr(b, RLENGTH + 1); }
+      else sb = "";
+    }
+
+    # numeric segment is newer than alpha one
+    if (sb == "")
+      return isnum ? 1 : -1;
+
+    if (isnum) {
+      sub(/^0+/, "", sa); sub(/^0+/, "", sb);
+      if (length(sa) != length(sb))
+        return length(sa) > length(sb) ? 1 : -1;
+    }
+
+    if (sa != sb)
+      return sa > sb ? 1 : -1;
+  }
+
+  if (a == "" && b == "")
+    return 0;
+
+  return a == "" ? -1 : 1;
+}
+
+# compare EVRs; empty release of the second is a wildcard
+function evrcmp(e1, v1, r1, e2, v2, r2,    c)
+{
+  if (e1 + 0 != e2 + 0)
+    return e1 + 0 > e2 + 0 ? 1 : -1;
+
+  if ((c = vercmp(v1, v2)) != 0)
+    return c;
+
+  if (r2 == "")
+    return 0;
+
+  return vercmp(r1, r2);
+}
+
+# check if a provided EVR satisfies a required one
+function satisfies(pe, pv, pr, flags, re, rv, rr,    c)
+{
+  if (flags == "" || pv == "")
+    return 1;
+
+  c = evrcmp(pe, pv, pr, re, rv, rr);
+
+  if (flags == "EQ") return c == 0;
+  if (flags == "GE") return c >= 0;
+  if (flags == "GT") return c > 0;
+  if (flags == "LE") return c <= 0;
+  if (flags == "LT") return c < 0;
+
+  return 1;
+}
+
+# return 1 if package i is newer or preferred than package j
+function better(i, j,    c)
+{
+  if (j == "")
+    return 1;
+
+  c = evrcmp(pe[i], pv[i], pr[i], pe[j], pv[j], pr[j]);
+  if (c != 0)
+    return c > 0;
+
+  return archrank[parch[i]] < archrank[parch[j]];
+}
+
+function xmlattr(s, name,    t)
+{
+  if (!match(s, " " name "=\"[^\"]*\""))
+    return "";
+
+  t = substr(s, RSTART + length(name) + 3, RLENGTH - length(name) - 4);
+  gsub(/&lt;/, "<", t); gsub(/&gt;/, ">", t);
+  gsub(/&quot;/, "\"", t); gsub(/&apos;/, "\047", t); gsub(/&amp;/, "\\&", t);
+
+  return t;
+}
+
+function xmltext(s)
+{
+  sub(/^[^>]*>/, "", s);
+  sub(/<.*$/, "", s);
+  gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s);
+  gsub(/&quot;/, "\"", s); gsub(/&apos;/, "\047", s); gsub(/&amp;/, "\\&", s);
+
+  return s;
+}
+
+function addpkg(    n)
+{
+  if (!(cur_arch in archrank))
+    return;
+
+  n = ++npkgs;
+  pname[n] = cur_name; parch[n] = cur_arch;
+  pe[n] = cur_e; pv[n] = cur_v; pr[n] = cur_r;
+  purl[n] = base[fileno] "/" cur_href;
+  pfile[n] = cur_href; sub(/^.*\//, "", pfile[n]);
+  psrc[n] = cur_src;
+  sub(/-[^-]*-[^-]*$/, "", psrc[n]);
+
+  byname[cur_name] = byname[cur_name] " " n;
+
+  for (k = 1; k <= cur_nprov; k++) {
+    split(cur_prov[k], f, "\t");
+    prov[f[1]] = prov[f[1]] "\n" n "\t" f[2] "\t" f[3] "\t" f[4] "\t" f[5];
+  }
+  for (k = 1; k <= cur_nfile; k++)
+    pfiles[cur_file[k]] = pfiles[cur_file[k]] " " n;
+
+  nreq[n] = cur_nreq;
+  for (k = 1; k <= cur_nreq; k++)
+    req[n, k] = cur_req[k];
+}
+
+function isblocked(n)
+{
+  return (psrc[n] in sys) || (!force && (psrc[n] in blk));
+}
+
+# check if a requirement of package n is a library dependency
+function islibreq(n, name,    lst, k, i, c)
+{
+  if (name ~ /\.dll$/ || name ~ /-devel(\(.*\))?$/)
+    return 1;
+
+  # a package built from the same source package
+  if (name in prov) {
+    k = split(substr(prov[name], 2), lst, "\n");
+    for (i = 1; i <= k; i++) {
+      split(lst[i], c, "\t");
+      if (psrc[c[1]] == psrc[n])
+        return 1;
+    }
+  }
+
+  return 0;
+}
+
+# select package n; return 0 if a package with the same name was selected
+function select(n)
+{
+  if (pname[n] in selname)
+    return 0;
+
+  selname[pname[n]] = n;
+  sel[++nsel] = n;
+
+  return 1;
+}
+
+function isselected(n)
+{
+  return (pname[n] in selname) && selname[pname[n]] == n;
+}
+
+function dispname(n)
+{
+  return pname[n] "-" pv[n] "-" pr[n] "." parch[n];
+}
+
+function dispreq(s,    f)
+{
+  split(s, f, "\t");
+  return f[1] (f[2] == "" ? "" : " " f[2] " " (f[3] + 0 ? f[3] ":" : "") \
+                                 f[4] (f[5] == "" ? "" : "-" f[5]));
+}
+
+# resolve a requirement of package n
+function resolve(n, s,    f, lst, c, i, k, best, bestblk)
+{
+  split(s, f, "\t");
+
+  if (f[1] ~ /^rpmlib\(/ || !islibreq(n, f[1]))
+    return;
+
+  # already satisfied by a selected package ?
+  if (f[1] in prov) {
+    k = split(substr(prov[f[1]], 2), lst, "\n");
+    for (i = 1; i <= k; i++) {
+      split(lst[i], c, "\t");
+      if (isselected(c[1]) &&
+          satisfies(c[3], c[4], c[5], f[2], f[3], f[4], f[5]))
+        return;
+    }
+  }
+  if (substr(f[1], 1, 1) == "/" && (f[1] in pfiles)) {
+    k = split(substr(pfiles[f[1]], 2), lst, " ");
+    for (i = 1; i <= k; i++)
+      if (isselected(lst[i]))
+        return;
+  }
+
+  # find the best provider
+  best = ""; bestblk = "";
+  if (f[1] in prov) {
+    k = split(substr(prov[f[1]], 2), lst, "\n");
+    for (i = 1; i <= k; i++) {
+      split(lst[i], c, "\t");
+      if (!satisfies(c[3], c[4], c[5], f[2], f[3], f[4], f[5]))
+        continue;
+      if (isblocked(c[1])) {
+        if (better(c[1], bestblk)) bestblk = c[1];
+      } else if (better(c[1], best))
+        best = c[1];
+    }
+  }
+  if (best == "" && bestblk == "" && substr(f[1], 1, 1) == "/" && (f[1] in pfiles)) {
+    k = split(substr(pfiles[f[1]], 2), lst, " ");
+    for (i = 1; i <= k; i++) {
+      if (isblocked(lst[i])) {
+        if (better(lst[i], bestblk)) bestblk = lst[i];
+      } else if (better(lst[i], best))
+        best = lst[i];
+    }
+  }
+
+  if (best == "") {
+    if (bestblk != "") {
+      if (!(psrc[bestblk] in sys))
+        warn("skipping blocked package " dispname(bestblk));
+    } else
+      warn("nothing provides " dispreq(s) " required by " dispname(n));
+    return;
+  }
+
+  if (!select(best))
+    warn(dispname(selname[pname[best]]) " was selected, but " dispreq(s) \
+         " is required by " dispname(n));
+}
+
+function warn(msg)
+{
+  if (!(msg in warned)) {
+    warned[msg] = 1;
+    print "Warning: " msg > "/dev/stderr";
+  }
+}
+
+function blkmsg(name, n)
+{
+  if (psrc[n] in sys)
+    print "Package \047" name "\047 is a part of OS/2 itself." \
+          " It cannot be installed." > "/dev/stderr";
+  else
+    print "Package \047" name "\047 is blocked." \
+          " Use -f to install it anyway." > "/dev/stderr";
+}
+
+function regesc(s)
+{
+  gsub(/[][\\.^$*+?(){}|]/, "\\\\&", s);
+  return s;
+}
+
+# find the best package for a request
+function request(t,    lst, k, i, best, re)
+{
+  sub(/\.rpm$/, "", t);
+
+  # package name
+  if (t in byname) {
+    k = split(substr(byname[t], 2), lst, " ");
+    best = "";
+    for (i = 1; i <= k; i++)
+      if (better(lst[i], best)) best = lst[i];
+    return best;
+  }
+
+  # name-ver-rel[.arch], or the leading part of it
+  if (t !~ /\.oc00/ && t ~ /-[0-9][^-]*-[0-9]/)
+    t = t ".oc00";
+  re = "^" regesc(t) "(\\.rpm$|\\.[^.]+\\.rpm$|[-_.][0-9])";
+
+  best = "";
+  for (i = 1; i <= npkgs; i++)
+    if (pfile[i] ~ re && better(i, best))
+      best = i;
+
+  return best;
+}
+
+BEGIN {
+  FS = "\n";
+  nbases = split(bases, base, " ");
+  narches = split(arches, a, " ");
+  for (i = 1; i <= narches; i++)
+    archrank[a[i]] = i;
+  nb = split(blocked, b, " ");
+  for (i = 1; i <= nb; i++)
+    blk[b[i]] = 1;
+  nb = split(sysblocked, b, " ");
+  for (i = 1; i <= nb; i++)
+    sys[b[i]] = 1;
+}
+
+FNR == 1 { fileno++; }
+
+# primary.xml
+fileno <= nbases {
+  if ($0 ~ /<package type="rpm">/) {
+    cur_name = cur_arch = cur_e = cur_v = cur_r = cur_href = cur_src = "";
+    cur_nprov = cur_nreq = cur_nfile = 0;
+    section = "";
+  } else if ($0 ~ /<\/package>/)
+    addpkg();
+  else if ($0 ~ /^ *<name>/)
+    cur_name = xmltext($0);
+  else if ($0 ~ /^ *<arch>/)
+    cur_arch = xmltext($0);
+  else if ($0 ~ /^ *<version /) {
+    cur_e = xmlattr($0, "epoch");
+    cur_v = xmlattr($0, "ver");
+    cur_r = xmlattr($0, "rel");
+  } else if ($0 ~ /^ *<location /)
+    cur_href = xmlattr($0, "href");
+  else if ($0 ~ /<rpm:sourcerpm>/)
+    cur_src = xmltext($0);
+  else if ($0 ~ /<rpm:provides>/)
+    section = "provides";
+  else if ($0 ~ /<rpm:requires>/)
+    section = "requires";
+  else if ($0 ~ /<\/rpm:(provides|requires)>/ || $0 ~ /<rpm:[a-z]+>/)
+    section = "";
+  else if ($0 ~ /<rpm:entry /) {
+    s = xmlattr($0, "name") "\t" xmlattr($0, "flags") "\t" \
+        xmlattr($0, "epoch") "\t" xmlattr($0, "ver") "\t" xmlattr($0, "rel");
+    if (section == "provides")
+      cur_prov[++cur_nprov] = s;
+    else if (section == "requires")
+      cur_req[++cur_nreq] = s;
+  } else if ($0 ~ /^ *<file[ >]/)
+    cur_file[++cur_nfile] = xmltext($0);
+  next;
+}
+
+# requests
+{
+  split($0, f, "\t");
+
+  if (f[1] == "N") {
+    n = request(f[2]);
+    if (n == "") {
+      print "Package \047" f[2] "\047 not found!" > "/dev/stderr";
+      error = 1;
+      next;
+    }
+    if (isblocked(n)) {
+      blkmsg(f[2], n);
+      error = 1;
+      next;
+    }
+    select(n);
+  } else if (f[1] == "W") {
+    delete wbest;
+    for (i = 1; i <= npkgs; i++)
+      if (pfile[i] ~ f[2] && better(i, wbest[pname[i]]))
+        wbest[pname[i]] = i;
+    found = 0;
+    for (k in wbest) {
+      found = 1;
+      if (isblocked(wbest[k])) {
+        blkmsg(dispname(wbest[k]), wbest[k]);
+        error = 1;
+      } else
+        select(wbest[k]);
+    }
+    if (!found) {
+      print "Package \047" f[3] "\047 not found!" > "/dev/stderr";
+      error = 1;
+    }
+  }
+}
+
+END {
+  if (error)
+    exit 1;
+
+  for (i = 1; i <= nsel; i++) {
+    n = sel[i];
+    for (k = 1; k <= nreq[n]; k++)
+      resolve(n, req[n, k]);
+  }
+
+  for (i = 1; i <= nsel; i++)
+    print purl[sel[i]];
+}
+'
+
 myname=$(basename $0)
 mydir=$(dirname $0)
 
 opt_a=false
 opt_d=false
 opt_e=false
+opt_f=false
 
 for p in "$@"; do
   # destdir should be the last
@@ -92,6 +568,9 @@ for p in "$@"; do
     -e)
       opt_e=true
       ;;
+    -f)
+      opt_f=true
+      ;;
     *)
       if $opt_a; then
         rpmarch="$p"
@@ -106,14 +585,25 @@ for p in "$@"; do
   esac
 done
 
+rpmarch=${rpmarch:-pentium4}
+case "$rpmarch" in
+  pentium4 | i686 | i386 | noarch) ;;
+  *) packages="" ;;
+esac
+
 if [ -z "$packages" ] || $opt_a || $opt_d ; then
-  echo "Usage: $myname package[.oc00[.arch[.rpm]]] ... [-e] [-a arch] [-d destdir]"
+  echo "Usage: $myname package[.oc00[.arch[.rpm]]] ... [-e] [-f] [-a arch] [-d destdir]"
   echo
-  echo "This will install package[.oc00[.arch[.rpm]]] to destdir without"\
-       "checking dependencies."
+  echo "This will install package[.oc00[.arch[.rpm]]] and its library"\
+       "dependencies to destdir."
+  echo "Local files and URLs are installed without checking dependencies."
   echo "If -e is given, experimental repo will be searched, too."
+  echo "The packages provided by cross-os2emx such as gcc and binutils are" \
+       "blocked."
+  echo "If -f is given, they will be installed, too."
+  echo "The packages of OS/2 itself such as os2-base are always blocked."
   echo "arch should be one of noarch, i386, i686 and pentium4."
-  echo "If -a arch is omitted, arch will be penitum4." \
+  echo "If -a arch is omitted, arch will be pentium4." \
        "i386, i686 and pentium4 available."
   echo "If -d destdir is omitted, destdir will be i686-pc-os2-emx of" \
        "the parent dir of"
@@ -131,6 +621,7 @@ targetprefix="${destdir:-$prefix/$target}"
 : ${SORT:=sort}
 : ${GREP:=grep}
 : ${UNZIP:=unzip}
+: ${AWK:=awk}
 : ${MKDIR_P:=mkdir -p}
 : ${OD:=od}
 : ${DD:=dd}
@@ -143,83 +634,34 @@ targetprefix="${destdir:-$prefix/$target}"
 : ${CP:=cp -v}
 : ${RM:=rm -f}
 
-rpmarch=${rpmarch:-pentium4}
-rpmnoarch=noarch
-rpmarchurl="https://rpm.netlabs.org/release/00/pentium4/$rpmarch"
-rpmnoarchurl="https://rpm.netlabs.org/release/00/pentium4/$rpmnoarch"
-rpmexparchurl="https://rpm.netlabs.org/experimental/00/i386/$rpmarch"
-rpmexpnoarchurl="https://rpm.netlabs.org/experimental/00/i386/$rpmnoarch"
+relurl="https://rpm.netlabs.org/release/00/i386"
+expurl="https://rpm.netlabs.org/experimental/00/i386"
+
+# source packages provided by cross-os2emx except libc
+blocked="gcc binutils cmake meson libtool nasm ninja ninja-build pkgconfig"
+# source packages representing OS/2 itself
+sysblocked="os2-base os2-mm os2-mpts os2-release os2-rpm os2-tcpip"
+
 rpmdir="$myname.rpm.dir"
-rpmlst="$rpmdir/$myname.rpm.lst"
+rpmreq="$rpmdir/$myname.req"
 
 $MKDIR_P "$rpmdir"
 
-echo "Downloading the RPM file list..."
-$CURL "$rpmarchurl/" "$rpmnoarchurl/" \
-  | $SED -n -e "s/^.*href=\"\(.*\.rpm\)\".*$/\1@@@rel@@@/" \
-            -e "/^pthread.*-20[0-9]*-[0-9][0-9]*[-_.].*$/!p" > "$rpmlst.tmp"
-
-if $opt_e; then
-  $CURL "$rpmexparchurl/" "$rpmexpnoarchurl/" \
-    | $SED -n -e "s/^.*href=\"\(.*\.rpm\)\".*$/\1@@@exp@@@/p" >> "$rpmlst.tmp"
-fi
-
-$SORT -V < "$rpmlst.tmp" > "$rpmlst"
-$RM "$rpmlst.tmp"
-
-addpackage()
-{
-  r="${1%@@@rel@@@}"
-  r="${r%@@@exp@@@}"
-  rpms="$rpms $r"
-
-  case "$1" in
-    *"$rpmarch.rpm@@@rel@@@")
-      r="$rpmarchurl/$r"
-      ;;
-    *"$rpmnoarch.rpm@@@rel@@@")
-      r="$rpmnoarchurl/$r"
-      ;;
-    *"$rpmarch.rpm@@@exp@@@")
-      r="$rpmexparchurl/$r"
-      ;;
-    *"$rpmnoarch.rpm@@@exp@@@")
-      r="$rpmexpnoarchurl/$r"
-      ;;
-  esac
-
-  curlopts="$curlopts${curlopts:+ }-O -J $r"
-  return 0
-}
-
 echo "Checking the package(s)..."
 printlist $packages
+urls=""
+: > "$rpmreq"
 for package in $packages; do
   case "$package" in
     *://*)
       # add URLs
-      addpackage "$package"
-      continue
+      urls="$urls $package"
       ;;
     *'*'* | *'?'*)
-      pname=""
-      r=""
-      while read -r l; do
-        case "$l" in
-          $package)
-            pn=$(echo "$l" | $SED 's/[-_.][0-9][0-9]*[-_.].*//')
-            if [ "$pname" != "$pn" ]; then
-              [ -z "$pname" ] || addpackage "$r"
-              pname="$pn"
-            fi
-            r="$l"
-            ;;
-        esac
-      done < "$rpmlst"
-      [ -n "$pname" ] || { echo "Package '$package' not found!"; exit 1; }
-
-      addpackage "$r"
-      continue
+      # convert a wildcard to a regex
+      re=$(echo "$package" | $SED -e 's/[\\.^$+(){}|]/\\&/g' \
+                                  -e 's/\*/.*/g' -e 's/?/./g' -e 's/\[!/[^/g')
+      printf 'W\t^%s$\t%s\n' "$re" "$package" >> "$rpmreq"
       ;;
     *)
       if [ -f "$package" ]; then
@@ -229,28 +671,38 @@ for package in $packages; do
           # relative path
           p="$(pwd)/$p"
         fi
-        p="file://$p"
-        addpackage "$p"
-        continue
+        urls="$urls file://$p"
+      else
+        printf 'N\t%s\n' "$package" >> "$rpmreq"
       fi
       ;;
   esac
+done
 
-  # normalize package
-  r="${package%.oc00*}"
-  r="$r.oc00"
-
-  # find the exact match first
-  r=$($GREP "^$r\.\($rpmarch\|$rpmnoarch\)\.rpm@@@\(rel\|exp\)@@@$" $rpmlst) || :
-
-  if [ -z "$r" ]; then
-    # find the latest version with $package package name
-    r=$($GREP "^${package}[-_.][0-9]" $rpmlst | tail -n1) || :
-
-    [ -n "$r" ] || { echo "Package '$package' not found!"; exit 1; }
+if [ -s "$rpmreq" ]; then
+  echo "Downloading the repo metadata..."
+  primaries=$(getprimary "$relurl" rel)
+  bases="$relurl"
+  if $opt_e; then
+    primaries="$primaries $(getprimary "$expurl" exp)"
+    bases="$bases $expurl"
   fi
 
-  addpackage "$r"
+  echo "Resolving the dependencies..."
+  force=""
+  if $opt_f; then
+    force=1
+  fi
+  urls="$($AWK -v bases="$bases" -v arches="$rpmarch noarch" -v blocked="$blocked" \
+               -v sysblocked="$sysblocked" -v force="$force" "$resolver" \
+               $primaries "$rpmreq")$urls" || { $RM -r "$rpmdir"; exit 1; }
+fi
+
+curlopts=""
+rpms=""
+for u in $urls; do
+  rpms="$rpms ${u##*/}"
+  curlopts="$curlopts${curlopts:+ }-O -J $u"
 done
 
 echo "Downloading the RPM(s)..."
