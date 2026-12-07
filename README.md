@@ -205,6 +205,22 @@ If the matched packages are many, only the latest version is installed out of th
 ```
 If the matched packages are many, only the latest version is installed out of the matched packages with the same package name excluding version info.
 
+6. Library dependencies are installed, too. `installrpm` reads the repo metadata, and follows the dependencies on DLLs, `-devel` packages and the packages built from the same source package. The dependencies on tools such as shells and `rpm` are not followed. For example:
+```
+    /path/to/opt/os2emx/bin/installrpm SDL2-devel
+```
+installs `SDL2-devel`, `SDL2`, `pthread`, `libcx` and `libc`. The packages are always installed even if they were installed before. Local files and URLs are installed without checking dependencies.
+
+7. The packages provided by `cross-os2emx` except `LIBCn`, that is, the packages built from `gcc`, `binutils`, `cmake`, `meson`, `libtool`, `nasm`, `ninja` and `pkgconfig` are blocked, because they overwrite the files of `cross-os2emx`. The blocked dependencies are skipped with a warning. To install them anyway, use `-f`:
+```
+    /path/to/opt/os2emx/bin/installrpm -f gcc-c++
+```
+The packages of OS/2 itself such as `os2-base` and `os2-mpts` are always blocked even with `-f`.
+
+8. Use `-e` to search experimental repo, too, and `-a arch` to select arch out of `pentium4`(default), `i686`, `i386` and `noarch`. Only the packages of the selected arch and `noarch` are installed.
+
+* **NOTE**: `installrpm` requires `zstd` to read the repo metadata, and `cpio` to extract RPMs. `zstd` is not needed when installing only local files and URLs. Install them with the package manager of your system if missing. For example, `sudo apt-get install zstd cpio` on Ubuntu, or `brew install zstd` on macOS.
+
 # How to install additional libs with `installzip`
 
 1. Execute `installzip` with the URL:
