@@ -1,0 +1,72 @@
+#! /bin/sh
+
+# Replace the install prefix written in the files of cross-os2emx with the
+# current one. Run this once after extracting or moving cross-os2emx.
+
+set -e
+
+myname=$(basename "$0")
+mydir=$(dirname "$0")
+
+target=i686-pc-os2-emx
+
+# We are in either PREFIX/bin or PREFIX/i686-pc-os2-emx/bin
+dir=$(cd "$mydir/.." && pwd)
+case "$dir" in
+  */$target) prefix=$(cd "$dir/.." && pwd) ;;
+  *) prefix=$dir ;;
+esac
+
+setemxenv="$prefix/$target/bin/setemxenv"
+if [ ! -f "$setemxenv" ]; then
+  echo "$myname: $setemxenv not found!" >&2
+  exit 1
+fi
+
+# setemxenv has the prefix written in the files in its comment
+old=$(sed -n 's/^# Current prefix: //p' "$setemxenv") || old=""
+if [ -z "$old" ]; then
+  echo "$myname: cannot find the prefix in $setemxenv!" >&2
+  exit 1
+fi
+
+if [ "$old" = "$prefix" ]; then
+  echo "The prefix is already $prefix."
+  exit 0
+fi
+
+echo "Replacing $old with $prefix..."
+
+# escape the special characters of sed
+re=$(printf '%s\n' "$old" | sed 's,[][\\.^$*|],\\&,g')
+rep=$(printf '%s\n' "$prefix" | sed 's,[\\&|],\\&,g')
+
+replace()
+{
+  # replace the file only after the new one is written completely, keeping
+  # the permissions
+  if cp -p "$1" "$1.relocemx" &&
+     sed "s|$re|$rep|g" "$1" > "$1.relocemx" &&
+     mv -f "$1.relocemx" "$1"; then
+    return 0
+  fi
+
+  rm -f "$1.relocemx"
+  return 1
+}
+
+# setemxenv is the last, so that this can be run again after a failure
+find "$prefix" -type f -exec grep -l -F -e "$old" {} + |
+while IFS= read -r f; do
+  # skip binary files
+  if [ "$f" = "$setemxenv" ] || ! tr -d '\000' < "$f" | cmp -s - "$f"; then
+    continue
+  fi
+  echo "    $f"
+  replace "$f"
+done
+
+echo "    $setemxenv"
+replace "$setemxenv"
+
+echo "Done."
