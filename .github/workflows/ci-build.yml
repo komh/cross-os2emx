@@ -3,11 +3,11 @@ name: CI Build and Test
 on:
   push:
     branches:
-      - '**'
-      
+      - 'master'
+
     tags-ignore:
       - '**'
-      
+
     paths-ignore:
       - '**/*.md'
       - 'cross-os2emx.txt'
