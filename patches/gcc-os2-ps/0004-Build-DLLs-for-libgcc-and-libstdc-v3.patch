@@ -1,4 +1,4 @@
-From 54dff448f3fe4a300d6b5b38489fb717213c0e7c Mon Sep 17 00:00:00 2001
+From ddb652f9629230a27dc895742e2c343987cd03d8 Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Thu, 19 Mar 2026 23:34:08 +0900
 Subject: [PATCH 04/10] Build DLLs for libgcc and libstdc++-v3

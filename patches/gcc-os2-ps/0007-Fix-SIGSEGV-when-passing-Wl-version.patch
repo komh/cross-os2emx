@@ -1,4 +1,4 @@
-From 8bbed8d4a7a37fb5974b8a58372e065691160e04 Mon Sep 17 00:00:00 2001
+From 15d5022fab0a449fa3feaacee43ee55d660633a3 Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Tue, 24 Mar 2026 22:45:30 +0900
 Subject: [PATCH 07/10] Fix SIGSEGV when passing -Wl,--version

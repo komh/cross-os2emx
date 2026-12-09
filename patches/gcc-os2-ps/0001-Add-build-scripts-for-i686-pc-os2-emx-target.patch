@@ -1,4 +1,4 @@
-From d415790068535a9ee029091b269d4987994660d5 Mon Sep 17 00:00:00 2001
+From 9cbfb975de6dbd2c61133ff894e00f6913f7aebd Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Fri, 20 Feb 2026 16:03:00 +0900
 Subject: [PATCH 01/10] Add build scripts for i686-pc-os2-emx target
