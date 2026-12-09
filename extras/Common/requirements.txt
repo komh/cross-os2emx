@@ -1,0 +1,8 @@
+# Python 3.9+ required (Linux and macOS).
+# No external Python packages are required: the script and its tests
+# (python3 -m unittest discover -s tests) use only the standard library.
+
+# Optional: lets Python < 3.14 read zstd-compressed repository metadata
+# (primary.xml.zst) directly. Without it, the SQLite metadata
+# (primary.sqlite.bz2) is used automatically, with the same result.
+# zstandard
