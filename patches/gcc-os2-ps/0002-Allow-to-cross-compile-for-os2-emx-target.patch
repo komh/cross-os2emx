@@ -1,4 +1,4 @@
-From 518170caee399e792173cc476d0fbb1c3fbb986b Mon Sep 17 00:00:00 2001
+From ccee45d7fc0c4206095bfba8635a125cb2ca845a Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Thu, 19 Mar 2026 23:17:02 +0900
 Subject: [PATCH 02/10] Allow to cross-compile for *-os2-emx target
@@ -8,7 +8,7 @@ Subject: [PATCH 02/10] Allow to cross-compile for *-os2-emx target
  gcc/config/i386/emx-driver.c    |  4 +++-
  gcc/config/i386/emx.c           |  4 ++--
  gcc/config/i386/emx.h           | 10 ++++++++--
- gcc/config/i386/i386-options.cc |  4 ++--
+ gcc/config/i386/i386-options.cc |  8 ++++----
  gcc/config/i386/i386.cc         | 10 +++++-----
  gcc/config/i386/i386.h          |  2 +-
  gcc/config/i386/predicates.md   |  2 +-
@@ -21,7 +21,7 @@ Subject: [PATCH 02/10] Allow to cross-compile for *-os2-emx target
  gcc/reload1.cc                  |  2 +-
  gcc/target-def.h                |  4 ++--
  libstdc++-v3/crossconfig.m4     |  6 ++++++
- 17 files changed, 45 insertions(+), 31 deletions(-)
+ 17 files changed, 47 insertions(+), 33 deletions(-)
 
 diff --git a/gcc/Makefile.in b/gcc/Makefile.in
 index 06a3924b51..3b81e4df66 100644
@@ -111,9 +111,18 @@ index 1fffc3a586..2803407350 100644
  #endif
  
 diff --git a/gcc/config/i386/i386-options.cc b/gcc/config/i386/i386-options.cc
-index ad67374422..363363968a 100644
+index ad67374422..5689e19b28 100644
 --- a/gcc/config/i386/i386-options.cc
 +++ b/gcc/config/i386/i386-options.cc
+@@ -33,7 +33,7 @@ along with GCC; see the file COPYING3.  If not see
+ #include "stringpool.h"
+ #include "expmed.h"
+ #include "optabs.h"
+-#ifdef __EMX__
++#if defined(__EMX__) || defined(EMX)
+ #include "cp/cp-tree.h" /* we need SET_DECL_LANGUAGE */
+ #endif
+ #include "regs.h"
 @@ -1893,7 +1893,7 @@ ix86_default_align (struct gcc_options *opts)
  }
  
@@ -132,6 +141,15 @@ index ad67374422..363363968a 100644
  	/* Don't emit DWARF2 unwind tables on OS/2 by default as it makes no use
  	   of it (this would only add unresolved __ehInit in each object).  */
  	opts->x_flag_asynchronous_unwind_tables = 0;
+@@ -4013,7 +4013,7 @@ ix86_handle_cconv_attribute (tree *node, tree name, tree args,
+     }
+ #endif
+ 
+-#ifdef __EMX__
++#if defined(__EMX__) || defined(EMX)
+   /* Be compatible with IBM VAC and imply `extern "C"' for certain calling
+      conventions when they are used on functions in C++ code.  It may be a good
+      idea to use a target-specific compiler option for that in the future.  */
 diff --git a/gcc/config/i386/i386.cc b/gcc/config/i386/i386.cc
 index 8bac826859..5173793e0b 100644
 --- a/gcc/config/i386/i386.cc

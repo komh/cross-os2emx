@@ -1,4 +1,4 @@
-From ba5c830b57574aac82d2ee47acee6273a8a17674 Mon Sep 17 00:00:00 2001
+From 4d294426ac2f501b5b89ae729bc9f4eacb6d7c3f Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Sat, 28 Feb 2026 00:07:14 +0900
 Subject: [PATCH 03/10] Fix ICE due to __declspec(dllexport) on *-os2-emx

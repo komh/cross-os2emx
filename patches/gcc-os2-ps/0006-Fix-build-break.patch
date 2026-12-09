@@ -1,4 +1,4 @@
-From e1d42f0ee719c92a053aec8895f929667f0f06f2 Mon Sep 17 00:00:00 2001
+From 8b53492810b3deaeb645d503f8ae64258c78bf89 Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Fri, 20 Mar 2026 00:23:29 +0900
 Subject: [PATCH 06/10] Fix build break
