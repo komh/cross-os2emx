@@ -12,7 +12,7 @@ test:
 	set -e; \
 	if test ! -d "$(REPODIR)/.git" ; then \
 	  git clone --depth 1 -b 0.7.4-os2 https://github.com/komh/$(REPODIR) $(REPODIR); \
-      ( cd "$(REPODIR)"; autoreconf -fi -I "$(PREFIX)/share/aclocal"; ) \
+      ( cd "$(REPODIR)"; LIBTOOLIZE="$(PREFIX)/bin/libtoolize" autoreconf -fi -I "$(PREFIX)/share/aclocal"; ) \
 	fi; \
 	cd $(REPODIR); \
 	chmod a+x configure; \

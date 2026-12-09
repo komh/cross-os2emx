@@ -29,7 +29,18 @@ ARFLAGS := cru
 
 MKDIR_P := mkdir -p
 RM := rm -f
+ifeq ($(SYSNAME),Darwin)
+# BSD install of macOS lacks GNU options such as -D; prefer GNU install
+# (Homebrew coreutils) and fall back to install
+INSTALL := $(shell command -v ginstall 2>/dev/null)
+ifeq ($(INSTALL),)
 INSTALL := install
+$(warning ginstall not found, using BSD install; install -D will fail. \
+          Install GNU coreutils: brew install coreutils)
+endif
+else
+INSTALL := install
+endif
 INSTALLDATA := $(INSTALL) -m 644
 UNZIP := unzip -u
 WGET := wget
