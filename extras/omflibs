@@ -9,7 +9,7 @@ if [ "$1" = "-h" ]; then
   echo
   echo "This will generate .lib files from .a files in the 'dir' directory recursively:"
   echo "  if a .lib file does not exist."
-  echo "  if a .lib file is older than a .a file."
+  echo "  if the time of a .lib file differs from that of a .a file."
   echo "If libdir is omitted, libdir will be the parent dir of the dir where" \
        "$me is. That is, dir/.."
   exit 0
@@ -27,7 +27,7 @@ do
   libomf="${libaout%.a}.lib"
   if ! [ -f "$libomf" ]; then
     echo "Building $libomf"
-  elif [ "$libaout" -nt "$libomf" ]; then
+  elif [ "$libaout" -nt "$libomf" ] || [ "$libaout" -ot "$libomf" ]; then
     echo "Updating $libomf"
   else
     continue
