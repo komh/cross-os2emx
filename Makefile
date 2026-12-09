@@ -287,6 +287,13 @@ install-extras: all-extras
 	               $(DESTDIR)$(BINDIR)/$(TARGETSPEC)-$$n; \
 	  fi; \
 	done
+	$(RM) -r $(DESTDIR)$(PREFIX)/rpm_downloader
+	$(INSTALL) -d $(DESTDIR)$(PREFIX)/rpm_downloader
+	$(INSTALL) $(EXTRASDIR)/rpm_downloader/rpm_downloader.py \
+	           $(DESTDIR)$(PREFIX)/rpm_downloader
+	$(INSTALLDATA) $(EXTRASDIR)/rpm_downloader/README.md \
+	               $(EXTRASDIR)/rpm_downloader/requirements.txt \
+	               $(DESTDIR)$(PREFIX)/rpm_downloader
 
 .PHONY: install-gcc
 install: install-gcc
