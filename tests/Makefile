@@ -38,26 +38,20 @@ RM := rm -f
 %-omf.exe: %.obj
 	$(LD) $(LDFLAGS) -Zomf -Zmap -Zsym -o $@ $<
 
-.PHONY: all test test-gcc test-g++ test-dll test-pm test-autotools test-meson \
-        test-cmake test-kdllar test-linkage
+SUBTESTS := test-dll test-pm test-autotools test-meson test-cmake test-kdllar \
+            test-linkage
+
+ALLTESTS := test-gcc test-g++ $(SUBTESTS)
+
+.PHONY: all test $(ALLTESTS)
 
 all: test
 
-test: test-gcc test-g++ test-dll test-pm test-autotools test-meson test-cmake \
-      test-kdllar test-linkage
+test: $(ALLTESTS)
 
 test-gcc: hello-aout.exe hello-omf.exe
 
 test-g++: xcpt-aout.exe xcpt-omf.exe fenv-aout.exe fenv-omf.exe
-
-test-dll:
-	$(MAKE) -C dll PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
-
-test-pm:
-	$(MAKE) -C pm PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
-
-test-autotools:
-	$(MAKE) -C autotools PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
 
 .PHONY: install-lib
 
@@ -69,46 +63,24 @@ install-lib:
 	fi
 
 test-meson: | install-lib
-	$(MAKE) -C meson PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
 
 test-cmake: | install-lib
-	$(MAKE) -C cmake PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
 
-test-kdllar:
-	$(MAKE) -C kdllar PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
+$(SUBTESTS): test-%:
+	$(MAKE) -C "$*" PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
 
-test-linkage:
-	$(MAKE) -C linkage PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
+SUBCLEANS := clean-dll clean-pm clean-autotools clean-meson clean-cmake \
+             clean-kdllar clean-linkage
 
-.PHONY: clean clean-gcc clean-g++ clean-dll clean-pm clean-autotools \
-        clean-meson clean-cmake clean-kdllar clean-linkage
+ALLCLEANS := clean-gcc clean-g++ $(SUBCLEANS)
 
-clean: clean-gcc clean-g++ clean-dll clean-pm clean-autotools clean-meson \
-       clean-cmake clean-kdllar clean-linkage
+.PHONY: clean $(ALLCLEANS)
 
-clean-gcc:
-	$(RM) *.o *.obj *.exe *.map *.sym
+clean: $(ALLCLEANS)
 
+clean-gcc \
 clean-g++:
 	$(RM) *.o *.obj *.exe *.map *.sym
 
-clean-dll:
-	$(MAKE) -C dll clean PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
-
-clean-pm:
-	$(MAKE) -C pm clean PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
-
-clean-autotools:
-	-$(MAKE) -C autotools clean PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
-
-clean-meson:
-	-$(MAKE) -C meson clean PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
-
-clean-cmake:
-	-$(MAKE) -C cmake clean PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
-
-clean-kdllar:
-	$(MAKE) -C kdllar clean PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
-
-clean-linkage:
-	$(MAKE) -C linkage clean PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
+$(SUBCLEANS): clean-%:
+	$(MAKE) -C "$*" clean PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
