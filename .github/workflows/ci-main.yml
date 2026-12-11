@@ -108,3 +108,68 @@ jobs:
           generate_release_notes: ${{ matrix.name == 'linux-x64' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dev:
+    needs: build
+    if: "!startsWith(github.ref, 'refs/tags/')"
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    env:
+      # update the dev pre-release only on push to master; otherwise, just
+      # print what would be done
+      DRY_RUN: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/master') }}
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Prepare tarballs and notes
+        run: |
+          v="$(git describe --abbrev=0)"
+          for f in dist/cross-os2emx-$v-*.tar.gz; do
+            mv "$f" "dist/cross-os2emx-dev-${f#dist/cross-os2emx-$v-}"
+          done
+          ls -l dist
+
+          desc="$(git describe)"
+          echo "TITLE=cross-os2emx dev ($desc)" >> $GITHUB_ENV
+          cat > notes.md << EOT
+          Development build of the master branch. It may be unstable.
+          For a stable version, use the latest release.
+
+          Build: $desc ($GITHUB_SHA)
+          Changes since $v: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$v...$GITHUB_SHA
+          EOT
+          cat notes.md
+
+      - name: Update dev pre-release
+        run: |
+          run() {
+            echo "+ $*"
+            [ "$DRY_RUN" = true ] || "$@"
+          }
+
+          run git tag -f dev "$GITHUB_SHA"
+          run git push -f origin refs/tags/dev
+
+          if gh release view dev > /dev/null 2>&1; then
+            run gh release edit dev --title "$TITLE" --notes-file notes.md \
+                                    --prerelease --latest=false
+            run gh release upload dev dist/cross-os2emx-dev-*.tar.gz --clobber
+          else
+            run gh release create dev --title "$TITLE" --notes-file notes.md \
+                                      --prerelease --latest=false --verify-tag \
+                                      dist/cross-os2emx-dev-*.tar.gz
+          fi
