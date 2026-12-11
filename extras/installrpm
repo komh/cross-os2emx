@@ -596,7 +596,8 @@ if [ -z "$packages" ] || $opt_a || $opt_d ; then
   echo
   echo "This will install package[.oc00[.arch[.rpm]]] and its library"\
        "dependencies to destdir."
-  echo "Local files and URLs are installed without checking dependencies."
+  echo "Local files and URLs are installed without checking dependencies" \
+       "and blocking."
   echo "If -e is given, experimental repo will be searched, too."
   echo "The packages provided by cross-os2emx such as gcc and binutils are" \
        "blocked."
