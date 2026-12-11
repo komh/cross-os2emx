@@ -513,18 +513,22 @@ fileno <= nbases {
       if (pfile[i] ~ f[2] && better(i, wbest[pname[i]]))
         wbest[pname[i]] = i;
     found = 0;
+    allowed = 0;
     for (k in wbest) {
       found = 1;
-      if (isblocked(wbest[k])) {
+      # skip only the blocked ones out of the matched packages
+      if (isblocked(wbest[k]))
         blkmsg(dispname(wbest[k]), wbest[k]);
-        error = 1;
-      } else
+      else {
         select(wbest[k]);
+        allowed = 1;
+      }
     }
     if (!found) {
       print "Package \047" f[3] "\047 not found!" > "/dev/stderr";
       error = 1;
-    }
+    } else if (!allowed)
+      error = 1;
   }
 }
 
