@@ -10,24 +10,121 @@ prefix="$mydir/.."
 target=i686-pc-os2-emx
 targetprefix="${1:-$prefix/$target}"
 
-: ${SED:=sed}
-: ${CMP:=cmp -s}
+: ${AWK:=awk}
+: ${TOUCH:=touch -r}
 : ${RM:=rm -f}
 : ${MV:=mv}
 
-# patch os2medef.h
-os2medefh="$targetprefix/include/os2tk45/os2medef.h"
+# marks left around the patched lines
+markbegin='/* begin of patch by cross-os2emx */'
+markend='/* end of patch by cross-os2emx */'
 
-if [ -f "$os2medefh" ]; then
-  printf '%s' "Patching $os2medefh..."
-  $SED -e 's,^typedef FAR \* LPTR;,typedef VOID FAR * LPTR;,g' \
-       -e 's,^typedef FAR \* LPRECT;,typedef RECTL FAR * LPRECT;,g' \
-       "$os2medefh" > "$os2medefh.tmp"
-  if $CMP "$os2medefh.tmp" "$os2medefh"; then
-    $RM "$os2medefh.tmp"
-    echo "Not needed"
-  else
-    $MV -f "$os2medefh.tmp" "$os2medefh"
-    echo "Done"
-  fi
-fi
+# Replace the lines of a header with the given ones, and print the result.
+# Exit with 10 if the header was patched already, or with 11 if the header
+# is not the one to be patched. CR/LF line endings are kept.
+#
+# Arguments: header, then pairs of the original lines and the patched lines.
+# It works line by line: each line should match a whole line of the header,
+# and multiple lines should be consecutive in the header. CRs are ignored.
+# Multiple lines are given as they are, separated by newlines. A newline
+# right after the opening quote and one right before the closing quote are
+# removed, like a here-document.
+patcher='
+function trimarg(s)
+{
+  # compare without CRs as the lines of a header
+  gsub(/\r/, "", s);
+  sub(/^\n/, "", s);
+  sub(/\n$/, "", s);
+  return s;
+}
+
+BEGIN {
+  for (i = 2; i + 1 < ARGC; i += 2) {
+    from[++n] = trimarg(ARGV[i]);
+    to[n] = trimarg(ARGV[i + 1]);
+  }
+  ARGC = 2;
+}
+
+{
+  if (NR == 1 && /\r$/)
+    cr = "\r";
+  sub(/\r$/, "");
+  text = text "\n" $0;
+}
+
+END {
+  text = text "\n";
+
+  patched = 1;
+  target = 1;
+  for (i = 1; i <= n; i++) {
+    if (!index(text, "\n" to[i] "\n"))
+      patched = 0;
+    if (!index(text, "\n" from[i] "\n"))
+      target = 0;
+  }
+
+  if (patched)
+    exit 10;
+
+  if (!target)
+    exit 11;
+
+  for (i = 1; i <= n; i++) {
+    k = index(text, "\n" from[i] "\n");
+    text = substr(text, 1, k) markbegin "\n" to[i] "\n" markend \
+           substr(text, k + 1 + length(from[i]));
+  }
+
+  # merge the adjacent patches
+  s = "\n" markend "\n" markbegin "\n";
+  while ((k = index(text, s)) > 0)
+    text = substr(text, 1, k) substr(text, k + length(s));
+
+  k = split(substr(text, 2, length(text) - 2), lines, "\n");
+  for (i = 1; i <= k; i++)
+    printf "%s%s\n", lines[i], cr;
+}
+'
+
+# Patch a header, keeping its time stamp, so that the projects including it
+# are not rebuilt when it is installed again.
+#   $1 : header
+#   $2, $3, ... : pairs of the original lines and the patched lines
+patchhdr()
+{
+  hdr=$1
+
+  [ -f "$hdr" ] || return 0
+
+  printf '%s' "Patching $hdr..."
+  rc=0
+  $AWK -v markbegin="$markbegin" -v markend="$markend" "$patcher" "$@" \
+       > "$hdr.tmp" || rc=$?
+  case $rc in
+    0)
+      $TOUCH "$hdr" "$hdr.tmp"
+      $MV -f "$hdr.tmp" "$hdr"
+      echo "Done"
+      ;;
+    10)
+      $RM "$hdr.tmp"
+      echo "Not needed"
+      ;;
+    11)
+      $RM "$hdr.tmp"
+      echo "Not the expected file. Skipped"
+      ;;
+    *)
+      $RM "$hdr.tmp"
+      exit 1
+      ;;
+  esac
+}
+
+# LPTR and LPRECT lack their base types
+patchhdr "$targetprefix/include/os2tk45/os2medef.h" \
+  'typedef FAR * LPTR;'   'typedef VOID FAR * LPTR;' \
+  'typedef FAR * LPRECT;' 'typedef RECTL FAR * LPRECT;'
