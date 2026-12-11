@@ -39,12 +39,12 @@ RM := rm -f
 	$(LD) $(LDFLAGS) -Zomf -Zmap -Zsym -o $@ $<
 
 .PHONY: all test test-gcc test-g++ test-dll test-pm test-autotools test-meson \
-        test-cmake test-kdllar
+        test-cmake test-kdllar test-linkage
 
 all: test
 
 test: test-gcc test-g++ test-dll test-pm test-autotools test-meson test-cmake \
-      test-kdllar
+      test-kdllar test-linkage
 
 test-gcc: hello-aout.exe hello-omf.exe
 
@@ -77,11 +77,14 @@ test-cmake: | install-lib
 test-kdllar:
 	$(MAKE) -C kdllar PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
 
+test-linkage:
+	$(MAKE) -C linkage PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
+
 .PHONY: clean clean-gcc clean-g++ clean-dll clean-pm clean-autotools \
-        clean-meson clean-cmake clean-kdllar
+        clean-meson clean-cmake clean-kdllar clean-linkage
 
 clean: clean-gcc clean-g++ clean-dll clean-pm clean-autotools clean-meson \
-       clean-cmake clean-kdllar
+       clean-cmake clean-kdllar clean-linkage
 
 clean-gcc:
 	$(RM) *.o *.obj *.exe *.map *.sym
@@ -106,3 +109,6 @@ clean-cmake:
 
 clean-kdllar:
 	$(MAKE) -C kdllar clean PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
+
+clean-linkage:
+	$(MAKE) -C linkage clean PREFIXROOT=$(PREFIXROOT) PREFIX=$(PREFIX) TARGET=$(TARGET)
