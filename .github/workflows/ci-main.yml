@@ -83,11 +83,18 @@ jobs:
         run: make test
 
       - name: Dist
-        run: make dist
+        run: |
+          # use dev as the version except for releases
+          v=dev
+          case "$GITHUB_REF" in
+            refs/tags/*) v="$(git describe --abbrev=0)" ;;
+          esac
+          echo "DIST_VERSION=$v" >> $GITHUB_ENV
+          make dist VERSION="$v"
 
       - name: Prepare tarball for ${{ matrix.name }}
         run: |
-          v="$(git describe --abbrev=0)"
+          v="$DIST_VERSION"
           mv cross-os2emx-$v.tar.gz cross-os2emx-$v-${{ matrix.name }}.tar.gz
 
       - name: Upload artifacts
@@ -135,14 +142,11 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Prepare tarballs and notes
+      - name: Prepare notes
         run: |
-          v="$(git describe --abbrev=0)"
-          for f in dist/cross-os2emx-$v-*.tar.gz; do
-            mv "$f" "dist/cross-os2emx-dev-${f#dist/cross-os2emx-$v-}"
-          done
           ls -l dist
 
+          v="$(git describe --abbrev=0)"
           desc="$(git describe)"
           echo "TITLE=cross-os2emx dev ($desc)" >> $GITHUB_ENV
           cat > notes.md << EOT
