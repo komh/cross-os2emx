@@ -128,3 +128,12 @@ patchhdr()
 patchhdr "$targetprefix/include/os2tk45/os2medef.h" \
   'typedef FAR * LPTR;'   'typedef VOID FAR * LPTR;' \
   'typedef FAR * LPRECT;' 'typedef RECTL FAR * LPRECT;'
+
+# __test_sse() is not declared with C linkage
+patchhdr "$targetprefix/include/fenv.h" \
+  'int __test_sse(void);' \
+  '
+__BEGIN_DECLS
+int __test_sse(void);
+__END_DECLS
+'
