@@ -1,7 +1,7 @@
 From 2cb41f8277720576e227964de063f761b0fa59fd Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Sun, 1 Mar 2026 18:34:46 +0900
-Subject: [PATCH 05/10] Build libssp
+Subject: [PATCH 05/11] Build libssp
 
 ---
  conf-cross-os2emx | 1 -

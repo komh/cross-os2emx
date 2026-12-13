@@ -1,7 +1,7 @@
 From 15d5022fab0a449fa3feaacee43ee55d660633a3 Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Tue, 24 Mar 2026 22:45:30 +0900
-Subject: [PATCH 07/10] Fix SIGSEGV when passing -Wl,--version
+Subject: [PATCH 07/11] Fix SIGSEGV when passing -Wl,--version
 
 This causes the linker detection of meson to fail
 ---
