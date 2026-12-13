@@ -1,7 +1,7 @@
 From 8a41d73f6503317767313d3df3bc86968481a3d9 Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Wed, 1 Apr 2026 23:47:55 +0900
-Subject: [PATCH 08/10] Add GCCOPT env var support
+Subject: [PATCH 08/11] Add GCCOPT env var support
 
 ---
  gcc/gcc.cc | 44 +++++++++++++++++++++++++++++++++++++++++++-

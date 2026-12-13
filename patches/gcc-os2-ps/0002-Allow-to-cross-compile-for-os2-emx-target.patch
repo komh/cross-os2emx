@@ -1,7 +1,7 @@
 From ccee45d7fc0c4206095bfba8635a125cb2ca845a Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Thu, 19 Mar 2026 23:17:02 +0900
-Subject: [PATCH 02/10] Allow to cross-compile for *-os2-emx target
+Subject: [PATCH 02/11] Allow to cross-compile for *-os2-emx target
 
 ---
  gcc/Makefile.in                 |  2 +-

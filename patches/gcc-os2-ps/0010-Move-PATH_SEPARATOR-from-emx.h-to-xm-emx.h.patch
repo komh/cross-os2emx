@@ -1,7 +1,7 @@
 From acd09a460ece2145f9f37a8bf4fb5f0587bb588f Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Sat, 11 Jul 2026 20:21:43 +0900
-Subject: [PATCH 10/10] Move PATH_SEPARATOR from emx.h to xm-emx.h
+Subject: [PATCH 10/11] Move PATH_SEPARATOR from emx.h to xm-emx.h
 
 This fixes that PATH_SEPARATOR is set to ';' on non-OS/2.
 ---
