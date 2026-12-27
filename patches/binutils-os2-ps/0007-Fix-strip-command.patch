@@ -1,7 +1,7 @@
-From dde946702dc0442f56e7c9ab1098f51f477be24c Mon Sep 17 00:00:00 2001
+From cc3c0fa0f85a51bf74e2d5d99cd4cf3d29ee243c Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Mon, 15 Jun 2026 15:16:05 +0900
-Subject: [PATCH 7/7] Fix `strip' command
+Subject: [PATCH 7/8] Fix `strip' command
 
 ---
  bfd/i386aoutemx.c  |  11 +++--

@@ -1,7 +1,7 @@
-From 8a7a627d55a0d7a18c88af88384ba61f71640f68 Mon Sep 17 00:00:00 2001
+From 0108a9a166c1377cecbe17b3a62dd391b753f8f6 Mon Sep 17 00:00:00 2001
 From: KO Myung-Hun <komh78@gmail.com>
 Date: Fri, 20 Feb 2026 14:59:32 +0900
-Subject: [PATCH 2/7] Allow to cross-compile for *-os2-emx target
+Subject: [PATCH 2/8] Allow to cross-compile for *-os2-emx target
 
 ---
  bfd/i386aoutemx.c   |  2 +-
