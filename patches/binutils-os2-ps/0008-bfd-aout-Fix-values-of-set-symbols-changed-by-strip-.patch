@@ -1,0 +1,37 @@
+From c30e1ec74d9b4f1717e719d5187d46085060b8ca Mon Sep 17 00:00:00 2001
+From: KO Myung-Hun <komh78@gmail.com>
+Date: Sun, 27 Dec 2026 20:51:55 +0900
+Subject: [PATCH 8/8] bfd: aout: Fix values of set symbols changed by strip and
+ objcopy
+
+translate_from_native_sym_flags() does not subtract the VMA of the
+section from the values of N_SETT, N_SETD and N_SETB symbols, unlike
+N_TEXT, N_DATA and N_BSS symbols. But translate_to_native_sym_flags()
+always adds the VMA of the section to them.
+
+Therefore, whenever an object file is copied by strip or objcopy, the
+values of N_SETD symbols are increased by the size of .text.
+
+GCC for OS/2 collects the exception tables using ___eh_frame__ which is
+a N_SETD symbol. If object files or static libraries are stripped, the
+table contains wrong addresses. As a result, abort() is called when
+throwing a C++ exception, even if it is supposed to be caught.
+---
+ bfd/aoutx.h | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/bfd/aoutx.h b/bfd/aoutx.h
+index 03b60529..8f51d7ee 100644
+--- a/bfd/aoutx.h
++++ b/bfd/aoutx.h
+@@ -1490,6 +1490,7 @@ translate_from_native_sym_flags (bfd *abfd, aout_symbol_type *cache_ptr)
+ 	    break;
+ 	  }
+ 
++	cache_ptr->symbol.value -= cache_ptr->symbol.section->vma;
+ 	cache_ptr->symbol.flags |= BSF_CONSTRUCTOR;
+       }
+       break;
+-- 
+2.43.0
+
