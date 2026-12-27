@@ -18,7 +18,7 @@ jobs:
             run_test: true
 
           - name: macos-arm64
-            runner: macos-26
+            runner: macos-latest
             run_test: false
 
     runs-on: ${{ matrix.runner }}
